@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">AI Remote Monitor</string>
+    <string name="app_tagline">Transparent Device Monitoring &amp; Support</string>
+    <string name="demo_mode_badge">DEMO DATA • PHASE 1</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_live">Live</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_history">History</string>
+    <string name="action_add_device">Add New Device</string>
+    <string name="action_scan_qr">Scan QR</string>
+    <string name="action_view_live">View Live Screen</string>
+    <string name="action_continue_demo">Explore Demo Dashboard</string>
+    <string name="cd_app_logo">AI Remote Monitor logo</string>
+    <string name="cd_user_profile">Open user profile</string>
+    <string name="cd_toggle_theme">Toggle light and dark theme</string>
+    <string name="cd_security_settings">Open security settings</string>
+    <string name="cd_navigate_back">Navigate back</string>
+</resources>

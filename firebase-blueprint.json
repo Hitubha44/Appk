@@ -1,0 +1,309 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated owner profile preferences stored under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name shown in the dashboard header."
+        },
+        "preferredRole": {
+          "type": "string",
+          "enum": ["VIEWER", "SHARING", "BOTH"],
+          "description": "Default device role preference."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "preferredRole", "createdAt", "updatedAt"]
+    },
+    "RegisteredDevice": {
+      "title": "RegisteredDevice",
+      "description": "Owner-authorized Android device with live status and heartbeat metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this device."
+        },
+        "name": {
+          "type": "string",
+          "description": "Friendly device label."
+        },
+        "model": {
+          "type": "string",
+          "description": "Device manufacturer and model name."
+        },
+        "androidVersion": {
+          "type": "string",
+          "description": "Android OS version string."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["VIEWER", "SHARING", "BOTH"],
+          "description": "Authorized device role."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether device currently reports active presence."
+        },
+        "authorized": {
+          "type": "boolean",
+          "description": "Whether device access is currently authorized."
+        },
+        "batteryPercent": {
+          "type": "integer",
+          "description": "Battery percentage from 0 to 100."
+        },
+        "charging": {
+          "type": "boolean",
+          "description": "Whether the device is currently charging."
+        },
+        "networkType": {
+          "type": "string",
+          "description": "Active network label such as Wi-Fi, Cellular, or Offline."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on presence heartbeat."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written on registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on mutation."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "model",
+        "androidVersion",
+        "role",
+        "online",
+        "authorized",
+        "batteryPercent",
+        "charging",
+        "networkType",
+        "lastSeenAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingSession": {
+      "title": "PairingSession",
+      "description": "Expiring single-use pairing session requiring explicit approval from both devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account pairing both devices."
+        },
+        "pairingCode": {
+          "type": "string",
+          "description": "Six-digit single-use pairing code."
+        },
+        "hostDeviceId": {
+          "type": "string",
+          "description": "Unique ID of the device that generated the QR code."
+        },
+        "hostDeviceName": {
+          "type": "string",
+          "description": "Display name of the host device."
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": ["VIEWER", "SHARING", "BOTH"],
+          "description": "Role assigned to the joining device upon approval."
+        },
+        "scannerDeviceId": {
+          "type": "string",
+          "description": "Unique ID of the second device that scanned the code."
+        },
+        "scannerDeviceName": {
+          "type": "string",
+          "description": "Display name of the scanning device."
+        },
+        "hostApproved": {
+          "type": "boolean",
+          "description": "Explicit approval from the host device."
+        },
+        "scannerApproved": {
+          "type": "boolean",
+          "description": "Explicit approval from the scanning device."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "SCANNED", "APPROVED", "REJECTED", "EXPIRED"],
+          "description": "State machine status for dual-device pairing approval."
+        },
+        "expiresAtMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the pairing code expires."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written on update."
+        }
+      },
+      "required": [
+        "userId",
+        "pairingCode",
+        "hostDeviceId",
+        "hostDeviceName",
+        "targetRole",
+        "hostApproved",
+        "scannerApproved",
+        "status",
+        "expiresAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable owner audit log for pairing, sessions, and security actions.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this log entry."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short summary title."
+        },
+        "deviceName": {
+          "type": "string",
+          "description": "Device associated with this event."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Human-readable description."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["SESSION", "PAIRING", "SECURITY", "PERMISSION"],
+          "description": "Log category."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["ALLOWED", "ACTIVE", "COMPLETED", "REVOKED", "INFO"],
+          "description": "Outcome badge status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written on creation."
+        }
+      },
+      "required": ["userId", "title", "deviceName", "detail", "category", "outcome", "createdAt"]
+    },
+    "StreamSession": {
+      "title": "StreamSession",
+      "description": "Authenticated WebRTC live screen-sharing signaling session between two authorized paired devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "viewerDeviceId": { "type": "string", "description": "Authorized device requesting to view the stream." },
+        "viewerDeviceName": { "type": "string", "description": "Friendly name of the viewing device." },
+        "sharerDeviceId": { "type": "string", "description": "Authorized device sharing its screen." },
+        "sharerDeviceName": { "type": "string", "description": "Friendly name of the sharing device." },
+        "status": {
+          "type": "string",
+          "enum": ["REQUESTED", "CONNECTING", "LIVE", "STOPPED", "REJECTED", "FAILED"],
+          "description": "WebRTC session lifecycle state."
+        },
+        "qualityPreset": {
+          "type": "string",
+          "enum": ["AUTO", "HD_720", "FHD_1080"],
+          "description": "Target adaptive streaming quality."
+        },
+        "offerSdp": { "type": "string", "description": "WebRTC SDP offer from sharing device." },
+        "answerSdp": { "type": "string", "description": "WebRTC SDP answer from viewing device." },
+        "errorMessage": { "type": "string", "description": "Human-readable error reason if session failed." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "viewerDeviceId",
+        "viewerDeviceName",
+        "sharerDeviceId",
+        "sharerDeviceName",
+        "status",
+        "qualityPreset",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IceCandidate": {
+      "title": "IceCandidate",
+      "description": "Immutable WebRTC ICE candidate document for peer connectivity.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated owner profile preferences."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/RegisteredDevice" },
+      "description": "Authorized Android devices belonging to the signed-in owner."
+    },
+    "/users/{userId}/pairingSessions/{pairingId}": {
+      "schema": { "$ref": "#/entities/PairingSession" },
+      "description": "Single-use expiring QR pairing sessions requiring dual-device approval."
+    },
+    "/users/{userId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit log entries recording pairing, approval, revocation, and session events."
+    },
+    "/users/{userId}/streamSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StreamSession" },
+      "description": "Authenticated WebRTC signaling metadata for live screen sharing."
+    },
+    "/users/{userId}/streamSessions/{sessionId}/offerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates published by the sharing device."
+    },
+    "/users/{userId}/streamSessions/{sessionId}/answerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "ICE candidates published by the viewing device."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "AI Remote Monitor",
+  "description": "Consent-based Android device monitoring and remote support app — Phase 1 dashboard with demo devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,345 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened helper primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRole(role) {
+      return role is string && role in ['VIEWER', 'SHARING', 'BOTH'];
+    }
+
+    function isValidPairingStatus(status) {
+      return status is string && status in ['WAITING', 'SCANNED', 'APPROVED', 'REJECTED', 'EXPIRED'];
+    }
+
+    function isValidServerTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStreamStatus(status) {
+      return status is string && status in ['REQUESTED', 'CONNECTING', 'LIVE', 'STOPPED', 'REJECTED', 'FAILED'];
+    }
+
+    function isValidQualityPreset(preset) {
+      return preset is string && preset in ['AUTO', 'HD_720', 'FHD_1080'];
+    }
+
+    function isAuthorizedDevice(userId, deviceId) {
+      return isValidId(deviceId) &&
+        exists(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId)) &&
+        get(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId)).data.authorized == true;
+    }
+
+    // ---- Entity Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        isValidRole(data.preferredRole) &&
+        isValidServerTs(data.createdAt) &&
+        isValidServerTs(data.updatedAt);
+    }
+
+    function isValidDevice(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 80 &&
+        data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 40 &&
+        isValidRole(data.role) &&
+        data.online is bool &&
+        data.authorized is bool &&
+        data.batteryPercent is int && data.batteryPercent >= 0 && data.batteryPercent <= 100 &&
+        data.charging is bool &&
+        data.networkType is string && data.networkType.size() >= 1 && data.networkType.size() <= 30 &&
+        isValidServerTs(data.lastSeenAt) &&
+        isValidServerTs(data.createdAt) &&
+        isValidServerTs(data.updatedAt);
+    }
+
+    function isValidPairingSession(data, userId) {
+      return data.userId == userId &&
+        data.pairingCode is string && data.pairingCode.matches('^[0-9]{6}$') &&
+        isValidId(data.hostDeviceId) &&
+        data.hostDeviceName is string && data.hostDeviceName.size() >= 1 && data.hostDeviceName.size() <= 60 &&
+        isValidRole(data.targetRole) &&
+        (!('scannerDeviceId' in data) || isValidId(data.scannerDeviceId)) &&
+        (!('scannerDeviceName' in data) || (data.scannerDeviceName is string && data.scannerDeviceName.size() >= 1 && data.scannerDeviceName.size() <= 60)) &&
+        data.hostApproved is bool &&
+        data.scannerApproved is bool &&
+        isValidPairingStatus(data.status) &&
+        data.expiresAtMs is int && data.expiresAtMs > 0 &&
+        isValidServerTs(data.createdAt) &&
+        isValidServerTs(data.updatedAt);
+    }
+
+    function isValidActivityLog(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 60 &&
+        data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 240 &&
+        data.category is string && data.category in ['SESSION', 'PAIRING', 'SECURITY', 'PERMISSION'] &&
+        data.outcome is string && data.outcome in ['ALLOWED', 'ACTIVE', 'COMPLETED', 'REVOKED', 'INFO'] &&
+        isValidServerTs(data.createdAt);
+    }
+
+    function isValidStreamSession(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.viewerDeviceId) &&
+        data.viewerDeviceName is string && data.viewerDeviceName.size() >= 1 && data.viewerDeviceName.size() <= 60 &&
+        isValidId(data.sharerDeviceId) &&
+        data.sharerDeviceName is string && data.sharerDeviceName.size() >= 1 && data.sharerDeviceName.size() <= 60 &&
+        data.viewerDeviceId != data.sharerDeviceId &&
+        isValidStreamStatus(data.status) &&
+        isValidQualityPreset(data.qualityPreset) &&
+        (!('offerSdp' in data) || (data.offerSdp is string && data.offerSdp.size() >= 1 && data.offerSdp.size() <= 32768)) &&
+        (!('answerSdp' in data) || (data.answerSdp is string && data.answerSdp.size() >= 1 && data.answerSdp.size() <= 32768)) &&
+        (!('errorMessage' in data) || (data.errorMessage is string && data.errorMessage.size() <= 240)) &&
+        isValidServerTs(data.createdAt) &&
+        isValidServerTs(data.updatedAt);
+    }
+
+    function isValidIceCandidate(data, userId) {
+      return data.userId == userId &&
+        data.sdpMid is string && data.sdpMid.size() <= 128 &&
+        data.sdpMLineIndex is int && data.sdpMLineIndex >= 0 && data.sdpMLineIndex <= 16 &&
+        data.candidate is string && data.candidate.size() >= 1 && data.candidate.size() <= 2048 &&
+        isValidServerTs(data.createdAt);
+    }
+
+    // ---- Collection Rules (User-Isolated Zero-Trust) ----
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'preferredRole', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'preferredRole', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredRole', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Registered & Authorized Devices
+      match /devices/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(deviceId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'model', 'androidVersion', 'role',
+            'online', 'authorized', 'batteryPercent', 'charging',
+            'networkType', 'lastSeenAt', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'model', 'androidVersion', 'role',
+            'online', 'authorized', 'batteryPercent', 'charging',
+            'networkType', 'lastSeenAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidDevice(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(deviceId) &&
+          isValidDevice(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Heartbeat & status refresh
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'model', 'androidVersion', 'role', 'online',
+              'batteryPercent', 'charging', 'networkType', 'lastSeenAt', 'updatedAt'
+            ]) ||
+            // Action: Revoke / re-authorize toggle
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorized', 'online', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+
+      // Dual-Device Approval QR Pairing Sessions
+      match /pairingSessions/{pairingId} {
+        allow get: if isOwner(userId) && isValidId(pairingId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(pairingId) &&
+          incoming().keys().hasAll([
+            'userId', 'pairingCode', 'hostDeviceId', 'hostDeviceName',
+            'targetRole', 'hostApproved', 'scannerApproved', 'status',
+            'expiresAtMs', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'pairingCode', 'hostDeviceId', 'hostDeviceName',
+            'targetRole', 'hostApproved', 'scannerApproved', 'status',
+            'expiresAtMs', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPairingSession(incoming(), userId) &&
+          incoming().hostApproved == false &&
+          incoming().scannerApproved == false &&
+          incoming().status == 'WAITING';
+
+        allow update: if isOwner(userId) &&
+          isValidId(pairingId) &&
+          isValidPairingSession(incoming(), userId) &&
+          // Terminal state locking: cannot modify after APPROVED, REJECTED, or EXPIRED
+          existing().status in ['WAITING', 'SCANNED'] &&
+          incoming().userId == existing().userId &&
+          incoming().pairingCode == existing().pairingCode &&
+          incoming().hostDeviceId == existing().hostDeviceId &&
+          incoming().hostDeviceName == existing().hostDeviceName &&
+          incoming().targetRole == existing().targetRole &&
+          incoming().expiresAtMs == existing().expiresAtMs &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action 1: Second (scanning) device scans and explicitly approves
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'scannerDeviceId', 'scannerDeviceName', 'scannerApproved', 'status', 'updatedAt'
+              ]) &&
+              incoming().scannerApproved == true &&
+              incoming().hostApproved == existing().hostApproved &&
+              ((existing().hostApproved == true && incoming().status == 'APPROVED') ||
+               (existing().hostApproved == false && incoming().status == 'SCANNED'))
+            ) ||
+            // Action 2: Host device explicitly approves
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'hostApproved', 'status', 'updatedAt'
+              ]) &&
+              incoming().hostApproved == true &&
+              incoming().scannerApproved == existing().scannerApproved &&
+              ((existing().scannerApproved == true && incoming().status == 'APPROVED') ||
+               (existing().scannerApproved == false && incoming().status == existing().status))
+            ) ||
+            // Action 3: Reject or mark expired
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+              incoming().status in ['REJECTED', 'EXPIRED']
+            )
+          );
+
+        allow delete: if isOwner(userId) && isValidId(pairingId);
+      }
+
+      // Immutable Owner Activity Audit Logs
+      match /activityLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(logId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'deviceName', 'detail', 'category', 'outcome', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'deviceName', 'detail', 'category', 'outcome', 'createdAt'
+          ]) &&
+          isValidActivityLog(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Authenticated WebRTC Signaling Sessions (Paired & Authorized Devices Only)
+      match /streamSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(sessionId) &&
+          incoming().keys().hasAll([
+            'userId', 'viewerDeviceId', 'viewerDeviceName',
+            'sharerDeviceId', 'sharerDeviceName', 'status',
+            'qualityPreset', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'viewerDeviceId', 'viewerDeviceName',
+            'sharerDeviceId', 'sharerDeviceName', 'status',
+            'qualityPreset', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidStreamSession(incoming(), userId) &&
+          incoming().status == 'REQUESTED' &&
+          isAuthorizedDevice(userId, incoming().viewerDeviceId) &&
+          isAuthorizedDevice(userId, incoming().sharerDeviceId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(sessionId) &&
+          isValidStreamSession(incoming(), userId) &&
+          existing().status in ['REQUESTED', 'CONNECTING', 'LIVE'] &&
+          incoming().userId == existing().userId &&
+          incoming().viewerDeviceId == existing().viewerDeviceId &&
+          incoming().viewerDeviceName == existing().viewerDeviceName &&
+          incoming().sharerDeviceId == existing().sharerDeviceId &&
+          incoming().sharerDeviceName == existing().sharerDeviceName &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['offerSdp', 'status', 'updatedAt']) &&
+              incoming().status == 'CONNECTING') ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['answerSdp', 'status', 'updatedAt']) &&
+              incoming().status == 'LIVE') ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'errorMessage', 'updatedAt'])) ||
+            (incoming().diff(existing()).affectedKeys().hasOnly(['qualityPreset', 'updatedAt']))
+          );
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /offerCandidates/{candidateId} {
+          allow get: if isOwner(userId) && isValidId(candidateId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            isValidId(candidateId) &&
+            incoming().keys().hasAll(['userId', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+            incoming().keys().hasOnly(['userId', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+            isValidIceCandidate(incoming(), userId);
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(candidateId);
+        }
+
+        match /answerCandidates/{candidateId} {
+          allow get: if isOwner(userId) && isValidId(candidateId);
+          allow list: if isOwner(userId);
+          allow create: if isOwner(userId) &&
+            isValidId(candidateId) &&
+            incoming().keys().hasAll(['userId', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+            incoming().keys().hasOnly(['userId', 'sdpMid', 'sdpMLineIndex', 'candidate', 'createdAt']) &&
+            isValidIceCandidate(incoming(), userId);
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(candidateId);
+        }
+      }
+    }
+  }
+}
